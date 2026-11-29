@@ -20,6 +20,7 @@ type Fetch = typeof fetch;
  * Thin typed wrapper around the backend's REST endpoints.
  *
  * `fetchImpl` is injectable so tests can pass a stub instead of hitting the network.
+ * When `apiKey` is set, every request carries it in the `X-API-Key` header.
  */
 export class ApiClient {
   private readonly baseUrl: string;
@@ -27,6 +28,7 @@ export class ApiClient {
   constructor(
     baseUrl: string = DEFAULT_API_URL,
     private readonly fetchImpl: Fetch = (...args) => fetch(...args),
+    private readonly apiKey?: string,
   ) {
     this.baseUrl = baseUrl.replace(/\/+$/, "");
   }
@@ -65,11 +67,14 @@ export class ApiClient {
    * arrives as an in-band `error` event instead.
    */
   async *askStream(request: AskRequest): AsyncGenerator<AskStreamEvent> {
-    const response = await this.fetchImpl(`${this.baseUrl}/ask/stream`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
-      body: JSON.stringify(request),
-    });
+    const response = await this.fetchImpl(
+      `${this.baseUrl}/ask/stream`,
+      this.withAuth({
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
+        body: JSON.stringify(request),
+      }),
+    );
     if (!response.ok) {
       throw new ApiError(response.status, await errorMessage(response));
     }
@@ -88,7 +93,7 @@ export class ApiClient {
   }
 
   private async request<T>(path: string, init?: RequestInit): Promise<T> {
-    const response = await this.fetchImpl(`${this.baseUrl}${path}`, init);
+    const response = await this.fetchImpl(`${this.baseUrl}${path}`, this.withAuth(init));
     if (!response.ok) {
       throw new ApiError(response.status, await errorMessage(response));
     }
@@ -96,6 +101,14 @@ export class ApiClient {
       return undefined as T;
     }
     return (await response.json()) as T;
+  }
+
+  /** Adds the `X-API-Key` header when a key is configured; otherwise returns `init` unchanged. */
+  private withAuth(init?: RequestInit): RequestInit | undefined {
+    if (!this.apiKey) return init;
+    const headers = new Headers(init?.headers);
+    headers.set("X-API-Key", this.apiKey);
+    return { ...init, headers };
   }
 }
 
@@ -118,4 +131,8 @@ async function errorMessage(response: Response): Promise<string> {
   return fallback;
 }
 
-export const api = new ApiClient(process.env.NEXT_PUBLIC_API_URL ?? DEFAULT_API_URL);
+export const api = new ApiClient(
+  process.env.NEXT_PUBLIC_API_URL ?? DEFAULT_API_URL,
+  undefined,
+  process.env.NEXT_PUBLIC_API_KEY || undefined,
+);

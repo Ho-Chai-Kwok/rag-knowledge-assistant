@@ -103,4 +103,20 @@ describe("ApiClient", () => {
       message: "Request failed with status 502",
     });
   });
+  it("sends the API key header on every request when one is configured", async () => {
+    const fetchStub = vi
+      .fn<typeof fetch>()
+      .mockImplementation(() => Promise.resolve(jsonResponse({ documents: [], total: 0 })));
+    const client = new ApiClient("http://api.test", fetchStub, "secret-key");
+
+    await client.listDocuments();
+    await client.ask({ question: "Leave?" });
+
+    for (const [, init] of fetchStub.mock.calls) {
+      expect(new Headers(init?.headers).get("X-API-Key")).toBe("secret-key");
+    }
+    expect(new Headers(fetchStub.mock.calls[1]![1]?.headers).get("Content-Type")).toBe(
+      "application/json",
+    );
+  });
 });

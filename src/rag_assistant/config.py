@@ -54,6 +54,8 @@ class Settings(BaseSettings):
 
     # Auth: when set, clients must send this value in the X-API-Key header
     api_key: str | None = None
+    # Requests allowed per client per minute; None turns rate limiting off
+    rate_limit_per_minute: int | None = Field(default=None, ge=1)
 
     # Uploads
     max_upload_mb: float = Field(default=10.0, gt=0)

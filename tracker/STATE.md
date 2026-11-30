@@ -5,7 +5,7 @@ Progress tracker for the portfolio projects. It used to live in BDCALL/ai-portfo
 current_project: rag-knowledge-assistant
 repo: BDCALL/rag-knowledge-assistant
 start_date: 2026-11-13
-end_date: 2026-11-30
+end_date: 2026-12-04
 project_length_days: 5
 status: in-progress
 
@@ -56,6 +56,7 @@ status: in-progress
 - 2026-11-28 afternoon (Day 5): API-key guard applied to every route except /health (`dependencies=auth` on the document, search and ask routes, so probes keep working without a key; no-op when `RAG_API_KEY` is unset); README notes the setting. 1 pytest test against the real app (201 passing), ruff + mypy clean. ~35 lines, 1 commit. Next: send `X-API-Key` from the frontend `ApiClient` (optional `NEXT_PUBLIC_API_KEY`), then rate limiting.
 - 2026-11-29 morning (Day 5): Frontend sends the API key: `ApiClient` takes an optional `apiKey` and a private `withAuth` adds `X-API-Key` to every request (REST and /ask/stream), leaving requests untouched when no key is set; the shared `api` reads `NEXT_PUBLIC_API_KEY` (documented in `frontend/.env.example` as a demo-only key since it ships in the bundle). 1 vitest test (30 frontend tests passing), lint + typecheck + build clean. ~45 lines, 1 commit. Next: rate limiting for the API (small in-memory per-key/IP limiter behind a setting).
 - 2026-11-29 afternoon (Day 5): Rate limiter building block: `api/ratelimit.py` with `RateLimiter(limit, window, clock)`, an in-memory sliding-window limiter keyed by API key or client IP; `allow(key)` drops request times older than the window and refuses once `limit` is reached (refused requests are not counted), `retry_after(key)` gives the seconds until the next slot for a `Retry-After` header. Clock is injectable so tests need no sleeps. 4 pytest tests (205 passing), ruff + mypy clean. ~85 lines incl. tests, 1 commit. Next: `RAG_RATE_LIMIT_PER_MINUTE` setting and a dependency that returns 429 with `Retry-After` on the document, search and ask routes.
+- 2026-11-30 morning (Day 5): `rate_limit_guard(limiter)` FastAPI dependency in `api/ratelimit.py`: buckets each request by `X-API-Key` when sent, else client IP (`client_key`), and raises 429 with a whole-second `Retry-After` header once the client is over the limit; no limiter means no-op. New `RAG_RATE_LIMIT_PER_MINUTE` setting (unset = off, must be >= 1) documented in `.env.example`. 3 pytest tests on a throwaway app with a fake clock (208 passing), ruff + mypy clean. ~75 lines incl. tests, 1 commit. Next: build the limiter from the setting in `create_app` and apply the guard to the document, search and ask routes (not /health).
 
 ## Upcoming options (for when this project ends)
 (Filled in on the last day.)

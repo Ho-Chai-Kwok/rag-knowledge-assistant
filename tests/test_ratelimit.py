@@ -1,6 +1,9 @@
 import pytest
+from fastapi import Depends, FastAPI
+from fastapi.testclient import TestClient
 
-from rag_assistant.api.ratelimit import RateLimiter
+from rag_assistant.api.auth import API_KEY_HEADER
+from rag_assistant.api.ratelimit import RateLimiter, rate_limit_guard
 
 
 class FakeClock:
@@ -37,3 +40,37 @@ def test_keys_are_counted_separately() -> None:
 def test_rejects_invalid_settings(limit: int, window: float, message: str) -> None:
     with pytest.raises(ValueError, match=message):
         RateLimiter(limit=limit, window=window)
+
+
+def _guarded_client(limiter: RateLimiter | None) -> TestClient:
+    app = FastAPI()
+
+    @app.get("/limited", dependencies=[Depends(rate_limit_guard(limiter))])
+    def limited() -> dict[str, bool]:
+        return {"ok": True}
+
+    return TestClient(app)
+
+
+def test_guard_returns_429_with_retry_after_once_over_the_limit() -> None:
+    clock = FakeClock()
+    client = _guarded_client(RateLimiter(limit=1, window=60.0, clock=clock))
+
+    assert client.get("/limited").status_code == 200
+    clock.now = 59.5
+    response = client.get("/limited")
+    assert response.status_code == 429
+    assert response.headers["Retry-After"] == "1"
+
+
+def test_guard_counts_each_api_key_separately() -> None:
+    client = _guarded_client(RateLimiter(limit=1, window=60.0, clock=FakeClock()))
+
+    assert client.get("/limited", headers={API_KEY_HEADER: "a"}).status_code == 200
+    assert client.get("/limited", headers={API_KEY_HEADER: "b"}).status_code == 200
+    assert client.get("/limited", headers={API_KEY_HEADER: "a"}).status_code == 429
+
+
+def test_guard_without_limiter_lets_every_request_through() -> None:
+    client = _guarded_client(None)
+    assert all(client.get("/limited").status_code == 200 for _ in range(5))

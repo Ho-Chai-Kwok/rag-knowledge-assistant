@@ -2,9 +2,14 @@
 
 from __future__ import annotations
 
+import math
 import time
 from collections import defaultdict, deque
 from collections.abc import Callable
+
+from fastapi import HTTPException, Request, status
+
+from rag_assistant.api.auth import API_KEY_HEADER
 
 
 class RateLimiter:
@@ -49,3 +54,34 @@ class RateLimiter:
         if not hits or len(hits) < self.limit:
             return 0.0
         return max(0.0, hits[0] + self.window - self._clock())
+
+
+def client_key(request: Request) -> str:
+    """Bucket requests by API key when one is sent, otherwise by client IP."""
+    api_key = request.headers.get(API_KEY_HEADER)
+    if api_key:
+        return f"key:{api_key}"
+    host = request.client.host if request.client else "unknown"
+    return f"ip:{host}"
+
+
+def rate_limit_guard(limiter: RateLimiter | None) -> Callable[[Request], None]:
+    """Build a dependency that answers 429 once a client goes over the limit.
+
+    With no limiter (``RAG_RATE_LIMIT_PER_MINUTE`` unset) every request passes.
+    """
+
+    def check(request: Request) -> None:
+        if limiter is None:
+            return
+        key = client_key(request)
+        if not limiter.allow(key):
+            # Round up so clients never retry a fraction of a second too early.
+            wait = max(1, math.ceil(limiter.retry_after(key)))
+            raise HTTPException(
+                status.HTTP_429_TOO_MANY_REQUESTS,
+                "Rate limit exceeded, try again later",
+                headers={"Retry-After": str(wait)},
+            )
+
+    return check

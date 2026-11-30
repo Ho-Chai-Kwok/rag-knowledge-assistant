@@ -15,6 +15,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 
 from rag_assistant import __version__
 from rag_assistant.api.auth import api_key_guard
+from rag_assistant.api.ratelimit import RateLimiter, rate_limit_guard
 from rag_assistant.api.schemas import (
     AskRequest,
     AskResponse,
@@ -116,7 +117,14 @@ def _register_routes(app: FastAPI, settings: Settings) -> None:
     max_bytes = int(settings.max_upload_mb * 1024 * 1024)
     # Every route except /health needs the key, so probes and uptime checks
     # keep working without one. With no RAG_API_KEY set the guard is a no-op.
-    auth = [Depends(api_key_guard(settings.api_key))]
+    # The rate limit runs after the key check, so rejected keys never use up
+    # a bucket. One limiter per app keeps test apps independent of each other.
+    limiter = (
+        RateLimiter(settings.rate_limit_per_minute, window=60.0)
+        if settings.rate_limit_per_minute
+        else None
+    )
+    auth = [Depends(api_key_guard(settings.api_key)), Depends(rate_limit_guard(limiter))]
 
     @app.get("/health", response_model=HealthOut, tags=["meta"])
     def health(kb: KB) -> HealthOut:

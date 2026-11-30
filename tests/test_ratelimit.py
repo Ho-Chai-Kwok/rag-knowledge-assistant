@@ -2,8 +2,10 @@ import pytest
 from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
 
+from rag_assistant.api.app import create_app
 from rag_assistant.api.auth import API_KEY_HEADER
 from rag_assistant.api.ratelimit import RateLimiter, rate_limit_guard
+from rag_assistant.config import Settings
 
 
 class FakeClock:
@@ -74,3 +76,12 @@ def test_guard_counts_each_api_key_separately() -> None:
 def test_guard_without_limiter_lets_every_request_through() -> None:
     client = _guarded_client(None)
     assert all(client.get("/limited").status_code == 200 for _ in range(5))
+
+
+def test_app_rate_limits_guarded_routes_but_not_health() -> None:
+    settings = Settings(
+        environment="test", store_backend="memory", embedding_dim=64, rate_limit_per_minute=2
+    )
+    with TestClient(create_app(settings)) as client:
+        assert [client.get("/documents").status_code for _ in range(3)] == [200, 200, 429]
+        assert client.get("/health").status_code == 200

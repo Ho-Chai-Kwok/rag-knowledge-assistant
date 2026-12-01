@@ -32,7 +32,7 @@ flowchart LR
 
 Documents are loaded, split into page-aware chunks and embedded; each chunk goes into the vector store and the BM25 index. A question runs dense and lexical search, fuses the two rankings with Reciprocal Rank Fusion, optionally reranks the top candidates, and sends them to the model as numbered sources. Every external piece (embedder, store, reranker, LLM) sits behind a protocol with an offline implementation, so tests and CI run without network access or API keys.
 
-## What works today
+## Features
 
 - **Ingestion**: PDF (page-aware), Markdown (front matter stripped, title from first heading) and plain text, with duplicate detection by content hash.
 - **Chunking**: structure-aware recursive splitter (pages → paragraphs → lines → sentences → words) with overlap and character offsets for precise citations.
@@ -45,6 +45,8 @@ Documents are loaded, split into page-aware chunks and embedded; each chunk goes
 - **API**: FastAPI with `POST /documents`, `GET /documents`, `GET/DELETE /documents/{id}`, `POST /search`, `POST /ask`, `POST /ask/stream`, `GET /health`, and OpenAPI docs at `/docs`. Set `RAG_API_KEY` to require an `X-API-Key` header on every route except `/health` (off by default). Set `RAG_RATE_LIMIT_PER_MINUTE` to cap requests per API key, or per client IP when no key is sent, on the same routes (429 with `Retry-After`).
 - **Observability**: JSON logs, one access-log line per request, and an `X-Request-ID` header propagated through every log line via a `ContextVar`.
 - **CLI**: `rag-cli ingest <paths>`, `rag-cli search "<query>" --mode lexical`, and `rag-cli demo`, which indexes a small sample corpus and prints dense vs lexical vs hybrid results side by side. Add `--reranker term-overlap` (or `cross-encoder`) before the command to get an extra "hybrid + rerank" row in the demo; `search` also takes `--rerank / --no-rerank` to force the second stage on or off for one query. `rag-cli ask "<question>" --ingest data/sample` streams a grounded answer to the terminal and then lists the retrieved sources, marking the ones the answer cited with `*`. `rag-cli eval -k 3` indexes the sample corpus, runs the labelled queries in `data/eval/` and prints recall@k and MRR for dense, lexical and hybrid search.
+- **Chat UI**: a Next.js + TypeScript app to upload and delete documents and ask questions. Answers stream in token by token over SSE, and each `[n]` citation in the answer links to its numbered source.
+- **Retrieval evaluation**: recall@k and MRR over a labelled query set (`data/eval/sample-queries.json`), including paraphrases and bare identifiers, so the benefit of hybrid search over BM25 alone is measured rather than assumed.
 
 ## Quickstart
 
@@ -82,3 +84,11 @@ npm install
 npm run dev                  # http://localhost:3000
 npm run lint && npm run typecheck && npm test && npm run build
 ```
+
+## Future work
+
+- Database migrations with Alembic instead of creating tables at startup.
+- Answer-quality evaluation (faithfulness to the cited sources), not only retrieval metrics.
+- A shared rate-limit store such as Redis, so limits hold across several API instances.
+- Multi-turn chat that rewrites follow-up questions using the conversation so far.
+- Browser end-to-end tests for the chat UI (Playwright) in CI.

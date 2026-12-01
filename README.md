@@ -4,7 +4,33 @@
 
 Upload documents (PDF, Markdown, text), index them into Postgres + pgvector, and ask questions that are answered with citations.
 
-> Work in progress: Day 3 of 5. Backend core, hybrid retrieval, reranking and cited answers (blocking and SSE-streamed) are done. Next: a Next.js chat UI (Day 4), and an evaluation harness plus full docs (Day 5).
+## Architecture
+
+```mermaid
+flowchart LR
+    UI["Next.js chat UI"] -->|"REST + SSE"| API["FastAPI app"]
+    CLI["rag-cli"] --> KB
+    API -->|"API key + rate limit"| KB["KnowledgeBase (service.py)"]
+
+    subgraph Ingest
+        L["Loaders: PDF / MD / TXT"] --> C["Chunker"] --> E["Embedder"]
+    end
+
+    subgraph Retrieve
+        D["Dense search"] --> F["RRF fusion"]
+        B["BM25 index"] --> F
+        F --> R["Reranker (optional)"]
+    end
+
+    KB --> L
+    E --> S[("Postgres + pgvector or in-memory store")]
+    E --> B
+    S --> D
+    R --> P["Citation prompt"] --> M["LLM: OpenAI or offline fake"]
+    M -->|"answer + cited sources"| KB
+```
+
+Documents are loaded, split into page-aware chunks and embedded; each chunk goes into the vector store and the BM25 index. A question runs dense and lexical search, fuses the two rankings with Reciprocal Rank Fusion, optionally reranks the top candidates, and sends them to the model as numbered sources. Every external piece (embedder, store, reranker, LLM) sits behind a protocol with an offline implementation, so tests and CI run without network access or API keys.
 
 ## What works today
 

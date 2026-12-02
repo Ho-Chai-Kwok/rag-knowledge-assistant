@@ -62,7 +62,21 @@ curl -N localhost:8000/ask/stream -H 'content-type: application/json' -d '{"ques
 docker compose run --rm api rag-cli demo    # compare retrieval modes on the sample corpus
 docker compose run --rm api rag-cli --reranker term-overlap demo   # ...plus a reranked row
 docker compose run --rm api rag-cli ask "how many holiday days do employees get" --ingest data/sample
+
+cd frontend && cp .env.example .env.local && npm install && npm run dev   # chat UI on http://localhost:3000
 ```
+
+## Tech stack
+
+| Layer | Tools |
+| --- | --- |
+| API | Python 3.12, FastAPI, Pydantic v2 + pydantic-settings, Uvicorn, Server-Sent Events |
+| Storage | Postgres 16 + pgvector (HNSW cosine index) via SQLAlchemy 2 and psycopg 3; in-memory NumPy store for development |
+| Retrieval | Okapi BM25 (own implementation), Reciprocal Rank Fusion, sentence-transformers embeddings and cross-encoder (optional) |
+| Generation | OpenAI Chat Completions (optional), offline extractive fake model for tests |
+| Frontend | Next.js 15, React 19, strict TypeScript |
+| Quality | pytest + coverage, Vitest, Ruff, mypy, ESLint |
+| Delivery | Docker, Docker Compose, GitHub Actions (lint, tests against a pgvector service, frontend job) |
 
 ## Development
 

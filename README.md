@@ -32,6 +32,8 @@ flowchart LR
 
 Documents are loaded, split into page-aware chunks and embedded; each chunk goes into the vector store and the BM25 index. A question runs dense and lexical search, fuses the two rankings with Reciprocal Rank Fusion, optionally reranks the top candidates, and sends them to the model as numbered sources. Every external piece (embedder, store, reranker, LLM) sits behind a protocol with an offline implementation, so tests and CI run without network access or API keys.
 
+For a walkthrough of the design decisions behind each part, see [docs/HOW_IT_WORKS.md](docs/HOW_IT_WORKS.md).
+
 ## Features
 
 - **Ingestion**: PDF (page-aware), Markdown (front matter stripped, title from first heading) and plain text, with duplicate detection by content hash.

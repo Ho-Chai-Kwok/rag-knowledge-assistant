@@ -1,6 +1,6 @@
 # How it works
 
-A walkthrough of the main design decisions, in the order a request flows through the code. It covers ingestion, retrieval, answer generation and streaming; the UI, auth and evaluation follow.
+A walkthrough of the main design decisions, in the order a request flows through the code. It covers ingestion, retrieval, answer generation, streaming, the chat UI, auth and rate limiting, and evaluation.
 
 ## 1. Ingestion: from a file to searchable chunks
 
@@ -49,3 +49,31 @@ Entry point: `POST /ask/stream` in `api/app.py`.
 - **Event order.** One `sources` event first (so the UI can list sources before any text arrives), then one `token` event per text piece, then `done` with the citation numbers worked out from the full answer.
 - **Errors before and during the stream.** Retrieval runs eagerly before the response starts, so a bad request still gets a normal 4xx. Generation is lazy; if the model fails halfway, the status code has already been sent as 200, so the server sends an in-band `error` event instead and the UI keeps the partial answer visible.
 - **Same logic, two endpoints.** `POST /ask` consumes the same `AnswerStream` and joins the pieces, so the blocking and streaming answers cannot drift apart.
+
+## 5. The chat UI
+
+Code: `frontend/` (Next.js 15, React 19, strict TypeScript).
+
+- **One typed client.** `lib/api.ts` holds every call to the backend, with request and response types mirrored from the Pydantic schemas. Non-2xx responses become an `ApiError` carrying FastAPI's `detail`, so the UI shows the server's own message (for example why an upload was rejected) rather than a bare status code.
+- **Streaming in three small pieces.** `parseSseChunk` (`lib/sse.ts`) turns raw text into typed events and returns any half-received event as `rest` for the next network chunk; `askStream` is an async generator over the response body; `applyStreamEvent` (`lib/streamAnswer.ts`) is a pure reducer that folds each event into the answer on screen. Pure functions are easy to unit test without a browser or a server.
+- **Injected dependencies.** `ChatPanel`, `DocumentsPanel` and `UploadForm` take the client (or an `upload` function) as a prop with a default, so Vitest passes in a fake instead of mocking modules.
+- **Clickable citations.** `splitCitations` turns `[n]` in the answer into a link to `#source-n` only when source n exists, matching the backend rule that out-of-range citations are dropped.
+
+## 6. Auth and rate limiting
+
+Code: `api/auth.py`, `api/ratelimit.py`, wired up in `create_app`.
+
+- **API key.** When `RAG_API_KEY` is set, every route except `/health` needs a matching `X-API-Key` header, otherwise 401. Keys are compared with `secrets.compare_digest`, which takes the same time wherever the strings differ, so response timing does not leak how close a guess was. `/health` stays open so load balancers and Docker health checks work without a key.
+- **Rate limit.** `RAG_RATE_LIMIT_PER_MINUTE` turns on a sliding-window limiter: each client (by API key, else by IP) keeps a queue of its recent request times, old ones are dropped, and once the queue is full the server answers 429 with a `Retry-After` header. The clock is injectable, so tests check the window without sleeping.
+- **Order matters.** The key check runs before the limiter, so requests with a wrong key never use up a real client's bucket.
+- **Known limit.** The limiter lives in one process. Several replicas would each count separately, so a multi-instance deployment would move the counts to Redis (listed under future work).
+- Both features are off by default, so local development and tests need no setup. The frontend sends `NEXT_PUBLIC_API_KEY` when set, but anything with that prefix ships in the browser bundle, so it only suits demos.
+
+## 7. Evaluation
+
+Code: `evaluation/` and `rag-cli eval`.
+
+- **Metrics** (`metrics.py`). recall@k is the share of relevant documents found in the top k; MRR averages 1 / (rank of the first relevant hit), so it rewards putting the right document first.
+- **Labelled set** (`data/eval/sample-queries.json`). 14 questions, each with the titles of the documents that answer it. It mixes plain questions, word-free paraphrases and a bare identifier so the modes behave differently.
+- **Runner** (`runner.py`). Each question goes through the real `KnowledgeBase.search` with reranking off, chunk hits are reduced to documents (several chunks from one document count once), and the means are reported per mode.
+- **Why it matters.** The table is what justifies hybrid as the default instead of a guess, and a test pins the result so a change that hurts retrieval fails CI.

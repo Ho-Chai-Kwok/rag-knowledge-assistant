@@ -5,9 +5,9 @@ Progress tracker for the portfolio projects. It used to live in BDCALL/ai-portfo
 current_project: rag-knowledge-assistant
 repo: BDCALL/rag-knowledge-assistant
 start_date: 2026-11-13
-end_date: 2026-12-05
+end_date: 2026-12-03
 project_length_days: 5
-status: in-progress
+status: done
 
 ## User preferences (override the scheduled prompt where they differ)
 - Tiny pushes: exactly 1 small commit per run, about 30-60 minutes of human work: roughly 20-60 changed lines incl. tests, never more than ~80 (lockfiles/generated files excluded). One focused change: a function, a test, a small fix or a docs tweak.
@@ -63,6 +63,7 @@ status: in-progress
 - 2026-12-02 morning (Day 5 polish): README rework part 3: new 'Tech stack' table (API, storage, retrieval, generation, frontend, quality, delivery) and the quickstart now ends with the command that starts the chat UI on localhost:3000. Proposed the three next-project options below and emailed them for a choice. Docs only, ~15 lines, 1 commit. Next: docs/HOW_IT_WORKS.md part 1 (ingestion and hybrid retrieval walkthrough), then part 2 (generation, streaming, UI, auth, eval) and set status: done.
 - 2026-12-02 afternoon (Day 5 polish): docs/HOW_IT_WORKS.md part 1: walkthrough of ingestion (loader choice, SHA-256 dedupe, page-aware recursive chunking with overlap, batched embedding behind the Embedder protocol, pgvector HNSW store, in-memory BM25 rebuilt at startup) and retrieval (dense vs lexical vs hybrid, why RRF uses ranks instead of raw scores, two-stage reranking, what the eval numbers show). Docs only, ~40 lines, 1 commit. Next: HOW_IT_WORKS part 2 (generation with citations, SSE streaming, UI, auth + rate limiting, evaluation), link it from the README, then set status: done.
 - 2026-12-03 morning (Day 5 polish): docs/HOW_IT_WORKS.md part 2: answer generation (numbered source blocks, skipping the model when nothing is retrieved, citation checking that drops out-of-range numbers, why the `LLM` protocol has a deterministic fake) and SSE streaming (why SSE over WebSockets, sources -> token -> done event order, 4xx before the stream vs in-band `error` during it, /ask and /ask/stream sharing one `AnswerStream`). Docs only, ~25 lines, 1 commit. Next: HOW_IT_WORKS part 3 (UI, auth + rate limiting, evaluation), link it from the README, then set status: done.
+- 2026-12-03 afternoon (Day 5 polish, final): docs/HOW_IT_WORKS.md part 3: the chat UI (typed client, SSE parser + async generator + pure reducer, injected clients for tests, clickable citations), API-key auth and sliding-window rate limiting (constant-time compare, open /health, key check before the limiter, single-process limit) and the evaluation harness (recall@k, MRR, labelled set, runner); README links the walkthrough. Docs only, ~45 lines, 1 commit. Plan complete, status: done. Next: first run of sentiment-mlops-pipeline (option 2): move tracker/ there with a minimal scaffold.
 
 ## Upcoming options (for when this project ends)
 (Proposed 2026-12-02. Choose in tracker/NEXT.md; option 1 is used if nothing is chosen.)

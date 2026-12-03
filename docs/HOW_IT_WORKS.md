@@ -1,6 +1,6 @@
 # How it works
 
-A walkthrough of the main design decisions, in the order a request flows through the code. Part 1 covers ingestion and retrieval; generation, streaming, the UI, auth and evaluation follow.
+A walkthrough of the main design decisions, in the order a request flows through the code. It covers ingestion, retrieval, answer generation and streaming; the UI, auth and evaluation follow.
 
 ## 1. Ingestion: from a file to searchable chunks
 
@@ -29,3 +29,23 @@ Entry point: `KnowledgeBase.search`. Three modes:
 **Optional reranking** (`retrieval/rerank.py`). When a reranker is configured, search first retrieves 20 candidates and lets the reranker pick the final k. A cross-encoder reads the question and chunk together, which is more accurate than comparing two separate embeddings but too slow to run over the whole corpus, hence the two stages. An offline term-overlap reranker exists for tests.
 
 The evaluation set shows why hybrid is the default: at k = 3, lexical misses the paraphrased questions (recall 0.857), while dense and hybrid both reach 1.0. On this small corpus dense alone also scores 1.0, but fusion keeps BM25 in the loop as a safety net for exact identifiers on larger corpora, where embeddings often miss them.
+
+## 3. Generation: grounded answers with citations
+
+Entry points: `KnowledgeBase.stream_answer` and `KnowledgeBase.ask`; the prompt lives in `generation/prompt.py`.
+
+1. **Retrieve first.** The question goes through the same `search` as above, so every retrieval setting (mode, k, reranking, document filter) also applies to answers.
+2. **Number the sources.** `build_messages` renders each hit as a block such as `[1] Leave policy (p. 2)` followed by the chunk text. The system prompt tells the model to use only these sources, cite every claim as `[n]`, and say it does not know when the sources lack the answer. Short numbers are easier for a model to copy correctly than chunk IDs, and they map straight back to the hit list.
+3. **Skip the model when there is nothing to ground on.** If retrieval returns no hits, the fixed reply "I don't know based on the provided documents." is returned without calling the LLM, which saves a call and removes the chance of an invented answer.
+4. **Check the citations.** `extract_citations` reads `[1]`, grouped `[1, 3]` and ranges `[2-4]` from the answer, keeps first-seen order, removes duplicates and drops any number outside `1..len(sources)`. A model citing `[7]` when it saw five sources has made that citation up, so it is never shown as a link.
+
+**Why an `LLM` protocol** (`generation/llm.py`). The service only needs `name` and `stream(messages)`, which yields text pieces. `OpenAIChatLLM` implements it with temperature 0 by default for repeatable answers. `FakeLLM` answers with the first sentence of the first two sources, each cited, streamed word by word. It obeys the same contract as a real model, so every test and the CI pipeline exercise the full ask flow without an API key or network.
+
+## 4. Streaming over Server-Sent Events
+
+Entry point: `POST /ask/stream` in `api/app.py`.
+
+- **Why SSE and not WebSockets.** The data flows one way (server to browser) for a single request, so plain HTTP with `text/event-stream` is enough: no connection upgrade, and it passes through the same auth and rate-limit dependencies as every other route.
+- **Event order.** One `sources` event first (so the UI can list sources before any text arrives), then one `token` event per text piece, then `done` with the citation numbers worked out from the full answer.
+- **Errors before and during the stream.** Retrieval runs eagerly before the response starts, so a bad request still gets a normal 4xx. Generation is lazy; if the model fails halfway, the status code has already been sent as 200, so the server sends an in-band `error` event instead and the UI keeps the partial answer visible.
+- **Same logic, two endpoints.** `POST /ask` consumes the same `AnswerStream` and joins the pieces, so the blocking and streaming answers cannot drift apart.
